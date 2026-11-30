@@ -4,7 +4,7 @@ let mode='quick', blocks=[{repeat:1,steps:[{name:'Work',seconds:30,type:'work'},
 const clone=x=>JSON.parse(JSON.stringify(x));
 function node(tag,txt,cls){let n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
 function btn(txt,fn){let b=node('button',txt);b.type='button';b.onclick=fn;return b}
-function tab(t){for(let id of ['timer','routines','settings','active'])$(id).hidden=id!==t;$('nav').hidden=t==='active';$('subtitle').hidden=t==='active';document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t));if(t==='routines')renderSaved()}
+function tab(t){for(let id of ['timer','routines','settings','active'])$(id).hidden=id!==t;$('nav').hidden=t==='active';$('subtitle').hidden=t==='active';document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t));if(t==='routines')renderSaved();if(t==='settings')refreshVoices()}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function setMode(m){mode=m;$('quick').hidden=m!=='quick';$('advanced').hidden=m!=='advanced';$('quickMode').classList.toggle('primary',m==='quick');$('advancedMode').classList.toggle('primary',m==='advanced');renderBlocks();estimate()}
 $('quickMode').onclick=()=>setMode('quick');$('advancedMode').onclick=()=>setMode('advanced');
@@ -23,11 +23,41 @@ function renderSaved(){let root=$('saved');root.replaceChildren();if(!routines.l
 $('clearHistory').onclick=()=>{if(confirm('Clear workout history?')){history=[];put('it-history',history);renderSaved()}};
 $('export').onclick=()=>{let a=node('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,routines,history,settings},null,2)],{type:'application/json'}));a.download='interval-timer-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('import').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let f=$('file').files[0];if(!f)return;let d=JSON.parse(await f.text());if(d.version!==1||!Array.isArray(d.routines))throw Error('Invalid backup');for(let c of d.routines){if(typeof c.name!=='string'||!['quick','advanced'].includes(c.mode)||!['rounds','time','infinite'].includes(c.limit)||!Array.isArray(c.blocks)||!Number.isInteger(c.amount)||c.amount<1||c.amount>9999||!c.blocks.every(b=>Number.isInteger(b.repeat)&&b.repeat>=1&&b.repeat<=999&&Array.isArray(b.steps)&&b.steps.every(s=>typeof s.name==='string'&&Number.isInteger(s.seconds)&&s.seconds>0&&s.seconds<=86400&&Object.hasOwn(types,s.type)))||!['work','rest','prep','cool'].every(k=>Number.isInteger(c[k])&&c[k]>=0&&c[k]<=86400)||c.work<1)throw Error('Invalid routine');plan(c)}routines.push(...d.routines);if(!put('it-routines',routines))throw Error('Storage unavailable');renderSaved();alert('Routines imported.')}catch(e){alert(e.message)}finally{$('file').value=''}};
-for(let k of Object.keys(settings)){if(!$(k))continue;let i=$(k);if(i.type==='checkbox')i.checked=!!settings[k];else i.value=settings[k];i.oninput=()=>{settings[k]=i.type==='checkbox'?i.checked:Number(i.value);put('it-settings',settings)}}
+const voiceDefaults={voiceURI:'',voiceRate:1.08,voicePitch:1,voiceVolume:70};
+const storedSettings=settings||{};
+settings={beeps:true,dings:true,voice:false,vibrate:false,awake:true,volume:70,...voiceDefaults,voiceVolume:storedSettings.volume??70,...storedSettings};
+const clamp=(value,min,max,fallback)=>Number.isFinite(Number(value))?Math.max(min,Math.min(max,Number(value))):fallback;
+settings.voiceRate=clamp(settings.voiceRate,.75,1.5,1.08);
+settings.voicePitch=clamp(settings.voicePitch,.5,1.5,1);
+settings.voiceVolume=clamp(settings.voiceVolume,0,100,70);
+settings.voiceURI=typeof settings.voiceURI==='string'?settings.voiceURI:'';
+let voices=[];
+function displayVoiceValues(){
+ $('soundVolumeValue').textContent=settings.volume+'%';
+ $('voiceRateValue').textContent=Number(settings.voiceRate).toFixed(2)+'×';
+ $('voicePitchValue').textContent=Number(settings.voicePitch).toFixed(2);
+ $('voiceVolumeValue').textContent=settings.voiceVolume+'%';
+}
+function refreshVoices(){
+ const list=$('voiceURI');if(!list)return;
+ voices=window.speechSynthesis?Array.from(speechSynthesis.getVoices()):[];
+ voices.sort((a,b)=>Number(!/^en(?:-|$)/i.test(a.lang))-Number(!/^en(?:-|$)/i.test(b.lang))||a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name));
+ list.replaceChildren(new Option('System default',''));
+ for(const v of voices){list.add(new Option(v.name+' · '+v.lang+(v.localService?' · On device':''),v.voiceURI))}
+ if(settings.voiceURI&&!voices.some(v=>v.voiceURI===settings.voiceURI)){const opt=new Option('Saved voice (currently unavailable)',settings.voiceURI);list.add(opt)}
+ list.value=settings.voiceURI;
+ $('voiceAvailability').textContent=!window.speechSynthesis?'Speech is not supported by this browser.':!voices.length?'No selectable voices detected yet. System default remains available.':settings.voiceURI&&!voices.some(v=>v.voiceURI===settings.voiceURI)?'Saved voice not available on this device; announcements use the system default.':voices.length+' voices available on this device.';
+ $('previewVoice').disabled=!window.speechSynthesis;
+}
+for(let k of Object.keys(settings)){if(!$(k))continue;let i=$(k);if(i.type==='checkbox')i.checked=!!settings[k];else i.value=settings[k];i.oninput=()=>{settings[k]=i.type==='checkbox'?i.checked:k==='voiceURI'?i.value:Number(i.value);put('it-settings',settings);displayVoiceValues()}}
+displayVoiceValues();refreshVoices();
+if(window.speechSynthesis){speechSynthesis.addEventListener('voiceschanged',refreshVoices)}
+$('previewVoice').onclick=()=>{unlock();refreshVoices();$('voicePreviewStatus').textContent='Playing voice preview…';speak('Get ready! Start! Round one. Push-ups.',true)};
+$('resetVoice').onclick=()=>{if(window.speechSynthesis)speechSynthesis.cancel();Object.assign(settings,voiceDefaults);for(const k of Object.keys(voiceDefaults))$(k).value=settings[k];put('it-settings',settings);displayVoiceValues();refreshVoices();$('voicePreviewStatus').textContent='Voice settings reset.'};
 let audioReady=false;
 function unlock(){try{audio ||= new (window.AudioContext||window.webkitAudioContext)();if(audio.state!=='running'){audio.resume().then(()=>{audioReady=audio.state==='running';$('audioStatus').textContent=audioReady?'Audio ready.':'Audio unavailable — tap Test sounds.';}).catch(()=>{audioReady=false})}else audioReady=true;const b=audio.createBuffer(1,1,audio.sampleRate),src=audio.createBufferSource();src.buffer=b;src.connect(audio.destination);src.start();return true}catch{audioReady=false;return false}}
 function tone(freq,dur,delay=0){if(!audio||muted||!settings.volume)return;if(audio.state!=='running')audio.resume().catch(()=>{});try{let t=audio.currentTime+delay,o=audio.createOscillator(),g=audio.createGain();o.type=freq===620?'triangle':'sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0002,settings.volume/100*.65),t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+dur+.02)}catch{}}
-function speak(text){if(muted||!window.speechSynthesis||!text)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=1.08;u.volume=Math.min(1,Math.max(0,settings.volume/100));speechSynthesis.speak(u)}catch{}}
+function speak(text,preview=false){if((muted&&!preview)||!window.speechSynthesis||!text)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const selected=speechSynthesis.getVoices().find(v=>v.voiceURI===settings.voiceURI);if(selected){u.voice=selected;u.lang=selected.lang}else u.lang='en-US';u.rate=settings.voiceRate;u.pitch=settings.voicePitch;u.volume=settings.voiceVolume/100;if(preview){u.onend=()=>{$('voicePreviewStatus').textContent='Preview complete.'};u.onerror=e=>{$('voicePreviewStatus').textContent=e.error==='interrupted'||e.error==='canceled'?'Preview stopped.':'Voice preview unavailable. Check device audio or choose another voice.'}}speechSynthesis.speak(u)}catch{if(preview)$('voicePreviewStatus').textContent='Voice preview unavailable.'}}
 function cue(s,complete=false,previous=null){if(muted)return;if(s?.countIn){if(settings.voice)speak('Get ready!');return;}if(settings.dings){tone(880,.22);tone(1320,.38,.1);if(complete)tone(1760,.45,.3)}if(settings.vibrate&&navigator.vibrate)navigator.vibrate(120);if(!s)return;const newRound=s.round>0&&!s.post&&(!previous||previous.round!==s.round||previous.post);const first=newRound&&s.round===1&&(!previous||previous.round===0);let words=[];if(first)words.push('Start!');if(settings.voice){if(newRound)words.push('Round '+s.round);if(run?.c.mode==='advanced'||!newRound)words.push(s.name)}if(words.length)speak(words.join(' '));}
 $('testSound').onclick=()=>{unlock();tone(600,.12);tone(600,.12,.35);tone(600,.12,.7);tone(880,.22,1.05);tone(1320,.35,1.15)};
 async function keepAwake(){if(settings.awake&&run&&!run.paused&&navigator.wakeLock&&!wake){try{let w=await navigator.wakeLock.request('screen');if(!run||run.paused){await w.release();return}wake=w;w.addEventListener('release',()=>{if(wake===w)wake=null})}catch{}}}
