@@ -1,2 +1,5 @@
 # Interval Timer
 Responsive offline PWA for iPhone and iPad. Enable GitHub Pages from Settings > Pages > Deploy from a branch > main / root. Open in Safari, Share > Add to Home Screen, and enable Open as Web App if offered. Routines are local to each device; export/import routines to transfer. Audio and screen wake lock require device testing; keep the app visible and unlocked.
+
+## Music-compatible speech (v1.0.6)
+The default voice mode uses meSpeak/eSpeak to render WAV data locally, then plays it via the timer's ambient Web Audio context. No workout text is sent to a speech service. The browser loads the unmodified GPL-3.0 meSpeak distribution from a pinned public commit (https://github.com/btopro/mespeak/tree/078d6597254776c151c67f73434c91be034a9fdc), caches it when possible, and never falls back automatically to iOS system speech. Upstream license: https://github.com/btopro/mespeak/blob/078d6597254776c151c67f73434c91be034a9fdc/LICENSE ; original project and source information: https://www.masswerk.at/mespeak/ . Device voice remains an explicitly selected option.
