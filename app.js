@@ -39,7 +39,35 @@ const mixVariants=[['m3','Coach · lower'],['f3','Coach · higher'],['m1','Clear
 const engineBase='https://cdn.jsdelivr.net/gh/btopro/mespeak@078d6597254776c151c67f73434c91be034a9fdc/';
 const engineCache='interval-voice-engine-1';
 async function engineAsset(path){const url=engineBase+path;let cache=null;try{cache=await caches.open(engineCache);const hit=await cache.match(url);if(hit)return hit}catch{}const r=await fetch(url,{mode:'cors'});if(!r.ok)throw Error('Voice download failed');try{if(cache)await cache.put(url,r.clone())}catch{}return r}
-function loadMixEngine(){if(mixEngine)return Promise.resolve(mixEngine);if(mixLoading)return mixLoading;mixError=false;mixLoading=(async()=>{const [code,config,voice]=await Promise.all([engineAsset('mespeak.js').then(r=>r.text()),engineAsset('mespeak_config.json').then(r=>r.json()),engineAsset('voices/en/en-us.json').then(r=>r.json())]);if(!window.meSpeak){const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));try{await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=()=>{s.remove();resolve()};s.onerror=()=>{s.remove();reject(Error('Voice engine failed to load'))};document.head.append(s)})}finally{URL.revokeObjectURL(url)}}if(!window.meSpeak)throw Error('Voice engine unavailable');window.meSpeak.loadConfig(config);window.meSpeak.loadVoice(voice);const sample=window.meSpeak.speak('Ready',{rawdata:'array',variant:'m3'});if(!sample||sample.length<44)throw Error('Voice engine not ready');mixEngine=window.meSpeak;return mixEngine})().catch(e=>{mixError=true;console.warn('Music-compatible voice:',e.message);return null}).finally(()=>{mixLoading=null;refreshVoices()});refreshVoices();return mixLoading}
+function loadMixEngine(){
+ if(mixEngine)return Promise.resolve(mixEngine);
+ if(mixLoading)return mixLoading;
+ mixError=false;
+ mixLoading=(async()=>{
+  const [code,config,voice]=await Promise.all([engineAsset('mespeak.js').then(r=>r.text()),engineAsset('mespeak_config.json').then(r=>r.text()),engineAsset('voices/en/en-us.json').then(r=>r.text())]);
+  if(!window.meSpeak){
+   const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+   try{await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=url;s.onload=()=>{s.remove();resolve()};s.onerror=()=>{s.remove();reject(Error('Voice engine failed to load'))};document.head.append(s)})}finally{URL.revokeObjectURL(url)}
+  }
+  const engine=window.meSpeak;if(!engine)throw Error('Voice engine unavailable');
+  const configURL=URL.createObjectURL(new Blob([config],{type:'application/json'})),voiceURL=URL.createObjectURL(new Blob([voice],{type:'application/json'}));
+  try{
+   // meSpeak 1.9.6 takes URL strings and loads asynchronously via XHR.
+   engine.loadConfig(configURL);
+   await new Promise((resolve,reject)=>{
+    let done=false;const timeout=setTimeout(()=>{done=true;reject(Error('Voice file load timed out'))},15000);
+    engine.loadVoice(voiceURL,(ok,message)=>{if(done)return;done=true;clearTimeout(timeout);ok?resolve():reject(Error('Voice file: '+message))});
+   });
+   const deadline=Date.now()+15000;
+   while(!engine.isConfigLoaded()){if(Date.now()>deadline)throw Error('Voice configuration load timed out');await new Promise(resolve=>setTimeout(resolve,50))}
+   if(!engine.isVoiceLoaded('en/en-us'))throw Error('English voice not loaded');
+   const sample=engine.speak('Ready',{rawdata:'array',variant:'m3'});
+   if(!sample||sample.length<44||sample[0]!==82||sample[1]!==73||sample[2]!==70||sample[3]!==70)throw Error('Voice engine did not generate WAV audio');
+   mixEngine=engine;mixNotice='';return engine;
+  }finally{URL.revokeObjectURL(configURL);URL.revokeObjectURL(voiceURL)}
+ })().catch(e=>{mixError=true;mixNotice='Voice unavailable — timer continues';console.warn('Music-compatible voice:',e.message);return null}).finally(()=>{mixLoading=null;refreshVoices()});
+ refreshVoices();return mixLoading;
+}
 function stopVoice(){voiceToken++;if(voiceSource){try{voiceSource.stop()}catch{}voiceSource=null}if(settings.voiceMode==='system'){try{if(window.speechSynthesis?.speaking||window.speechSynthesis?.pending)window.speechSynthesis.cancel()}catch{}}}
 settings.voiceMode=settings.voiceMode==='system'?'system':'mix';if(!mixVariants.some(v=>v[0]===settings.mixVoice))settings.mixVoice='m3';
 function displayVoiceValues(){
