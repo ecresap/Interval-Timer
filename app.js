@@ -83,7 +83,7 @@ function speak(text,preview=false){
 async function playMixVoice(text,preview){
  stopVoice();const token=voiceToken;mixMusic();
  try{
-  if(!mixEngine||!audio){mixNotice='Voice unavailable — beeps still enabled';if(preview)$('voicePreviewStatus').textContent=mixNotice;return}
+  if(!mixEngine||!audio){mixNotice=mixLoading?'Voice loading — timer continues':'Voice unavailable — timer continues';if(preview)$('voicePreviewStatus').textContent=mixNotice;return}
   if(audio.state!=='running')await audio.resume();
   if(token!==voiceToken)return;
   // Convert text to WAV without invoking system speech or the library playback API.
@@ -105,7 +105,7 @@ function rounds(c){return c.mode==='quick'&&c.preset==='countdown'?1:c.amount}
 function at(i){if(!run||i<0)return null;let {c,p}=run;if(i<p.pre.length)return {...p.pre[i],round:0};let j=i-p.pre.length,n=p.seq.length,limit=c.limit==='rounds'?rounds(c)*n:Infinity;if(j<limit){let s=p.seq[j%n];if(c.limit==='rounds'&&j===limit-1&&c.mode==='quick'&&!c.lastRest&&s.type==='rest')return p.post[0]?{...p.post[0],round:rounds(c),post:true}:null;return {...s,round:Math.floor(j/n)+1}}let postIndex=j-limit;if(c.mode==='quick'&&!c.lastRest&&p.seq.at(-1).type==='rest')postIndex++;return p.post[postIndex]?{...p.post[postIndex],round:rounds(c),post:true}:null}
 function elapsed(now=Date.now()){return run?Math.max(0,(run.paused?run.pauseAt:now)-run.started-run.pauseTotal)/1000:0}
 function persist(){if(run)put('it-active',run);else try{localStorage.removeItem('it-active')}catch{}}
-function start(c){try{if(settings.voiceMode==='mix'&&!mixEngine){loadMixEngine();if(settings.voice){tab('timer');$('message').textContent='Music-compatible voice is not ready. Connect to the internet and try again, or disable voice announcements.';return}}mixNotice='';let p=plan(c);unlock();muted=false;run={c,p,index:0,started:Date.now(),pauseTotal:0,paused:false,pauseAt:0,phaseStart:Date.now(),duration:0};let s=at(0);run.duration=s.seconds;lastBeep=null;tab('active');cue(s);persist();keepAwake();tick();clearInterval(timer);timer=setInterval(tick,100)}catch(e){$('message').textContent=e.message}}
+function start(c){try{$('message').textContent='';mixNotice='';if(settings.voiceMode==='mix'&&!mixEngine){mixNotice='Voice loading — timer and beeps remain available';loadMixEngine();}let p=plan(c);unlock();muted=false;run={c,p,index:0,started:Date.now(),pauseTotal:0,paused:false,pauseAt:0,phaseStart:Date.now(),duration:0};let s=at(0);run.duration=s.seconds;lastBeep=null;tab('active');cue(s);persist();keepAwake();tick();clearInterval(timer);timer=setInterval(tick,100)}catch(e){$('message').textContent=e.message}}
 $('start').onclick=()=>start(config());
 function advance(delta=1,when=Date.now(),sound=true){if(!run)return;let previous=at(run.index),i=Math.max(0,run.index+delta),s=at(i);if(!s){finish('Completed',sound);return}run.index=i;run.phaseStart=when;run.duration=s.seconds;lastBeep=null;if(sound)cue(s,false,previous);persist()}
 function finish(status,sound=true){if(!run)return;stopVoice();mixMusic();let seconds=Math.floor(elapsed());history.unshift({name:run.c.name,elapsed:seconds,date:Date.now(),status});history=history.slice(0,200);put('it-history',history);run=null;persist();release();clearInterval(timer);if(sound&&status==='Completed')cue(null,true);tab('timer');$('message').textContent=status+' · '+fmt(seconds)}
